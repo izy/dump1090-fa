@@ -576,8 +576,13 @@ static void adaptive_control_update()
             if (available_range >= Modes.adaptive_range_target) {
                 // Current gain meets our target; we are done with the scan.
                 fprintf(stderr, "adaptive: available dynamic range (%.1fdB) >= required dynamic range (%.1fdB), stopping downwards scan here\n", available_range, Modes.adaptive_range_target);
-                adaptive_range_state = RANGE_SCAN_IDLE;
+                // Choose the delay from the state we are leaving: a first scan
+                // (RANGE_SCAN_DOWN) rechecks after the short scan delay, a rescan
+                // (RANGE_RESCAN_DOWN) after the long one. Read it before we
+                // overwrite the state, or the test below is always false and the
+                // long rescan delay is always used.
                 adaptive_range_rescan_timer = (adaptive_range_state == RANGE_SCAN_DOWN ? Modes.adaptive_range_scan_delay : Modes.adaptive_range_rescan_delay);
+                adaptive_range_state = RANGE_SCAN_IDLE;
                 break;
             }
 

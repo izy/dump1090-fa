@@ -1289,6 +1289,11 @@ static void moveNetClient(struct client *c, struct net_service *new_service)
         // Flush to ensure correct message framing
         if (c->service->writer)
             flushWrites(c->service->writer);
+        // flushWrites() writes to every client of the service and closes any
+        // whose socket errors; that can be this very client (e.g. its peer has
+        // gone away), which sets c->service = NULL. Don't dereference it then.
+        if (!c->service)
+            return;
         --c->service->connections;
     }
 
@@ -2601,6 +2606,8 @@ static void modesReadFromClient(struct client *c) {
                     modesCloseClient(c);
                     return;
                 }
+                if (!c->service)
+                    return; // the handler closed this client (e.g. a mode change flushed a dead peer)
 
                 // advance to next message
                 som = eom;
@@ -2644,6 +2651,8 @@ static void modesReadFromClient(struct client *c) {
                     modesCloseClient(c);
                     return;
                 }
+                if (!c->service)
+                    return; // the handler closed this client (e.g. a mode change flushed a dead peer)
 
                 // advance to next message
                 som = eom;

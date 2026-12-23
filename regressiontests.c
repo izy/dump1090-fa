@@ -347,6 +347,39 @@ static void test_history_snapshot_cap(void)
     trackRemoveAllAircraft();
 }
 
+#include <fcntl.h>
+
+// A client on a Beast output port can send a mode command (0x1a '1' 'v' etc.)
+// that moves it to another service. The move flushes the old service's writer,
+// which writes to every client of that service and closes any whose socket
+// errors -- including, here, the client that triggered the move. That set
+// c->service = NULL, and the move then dereferenced it. Check it no longer does.
+static void test_beast_command_reentrant_close(void)
+{
+    Modes.clients = NULL;
+    Modes.services = NULL;
+    Modes.beast_cooked_service = serviceInit("cooked", &Modes.beast_cooked_out, NULL, READ_MODE_BEAST_COMMAND, NULL, handleBeastCommand);
+    Modes.beast_verbatim_service = serviceInit("verbatim", &Modes.beast_verbatim_out, NULL, READ_MODE_BEAST_COMMAND, NULL, handleBeastCommand);
+    Modes.beast_verbatim_local_service = serviceInit("verbatim+local", &Modes.beast_verbatim_local_out, NULL, READ_MODE_BEAST_COMMAND, NULL, handleBeastCommand);
+
+    // A read-only fd makes write() fail with EBADF, so flushWrites() closes the client.
+    int badfd = open("/dev/null", O_RDONLY);
+    if (badfd < 0) {
+        CHECK(0, "net: could not open /dev/null for the reentrant-close test");
+        return;
+    }
+    struct client *c = createGenericClient(Modes.beast_verbatim_service, badfd);
+    // Pending bytes in the verbatim writer so the move actually attempts a write.
+    Modes.beast_verbatim_out.dataUsed = 16;
+
+    // 0x1a '1' 'v': leave verbatim mode -> moveNetClient(c, cooked) -> flush -> close.
+    char cmd[2] = { '1', 'v' };
+    int keep = handleBeastCommand(c, cmd);
+
+    CHECK(keep == 0 && c->service == NULL,
+          "net: a Beast mode command on a dead socket closes the client without crashing");
+}
+
 int main(void)
 {
     memset(&Modes, 0, sizeof(Modes));
@@ -365,6 +398,7 @@ int main(void)
     test_radarcape_position();
     test_target_heading_range();
     test_history_snapshot_cap();
+    test_beast_command_reentrant_close();
 
     if (failures) {
         fprintf(stderr, "%d regression test(s) FAILED\n", failures);
