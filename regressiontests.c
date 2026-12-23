@@ -417,6 +417,7 @@ static void test_beast_command_reentrant_close(void)
     }
     struct client *c = createGenericClient(Modes.beast_verbatim_service, badfd);
     // Pending bytes in the verbatim writer so the move actually attempts a write.
+    memset(Modes.beast_verbatim_out.data, 0, 16); // initialised, so valgrind stays quiet
     Modes.beast_verbatim_out.dataUsed = 16;
 
     // 0x1a '1' 'v': leave verbatim mode -> moveNetClient(c, cooked) -> flush -> close.
