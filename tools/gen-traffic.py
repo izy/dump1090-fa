@@ -130,6 +130,7 @@ class Aircraft:
         self.callsign = "%s%d" % (rng.choice(["QFA", "VOZ", "JST", "UAE", "SIA", "ANZ", "RXA", "N"]), rng.randrange(1, 9999))
         self.squawk = int("%d%d%d%d" % tuple(rng.randrange(0, 8) for _ in range(4)))
         self.surface = (idx % 25 == 0)
+        self.geom_alt = (idx % 5 == 0)  # report geometric (not baro) altitude
         dist = rng.uniform(0.0, 0.05) if self.surface else rng.uniform(0.05, 2.5)  # degrees
         brg = rng.uniform(0, 2 * math.pi)
         self.lat = rlat + dist * math.cos(brg)
@@ -168,7 +169,10 @@ class Aircraft:
                   .put(0, 1).put(self.odd, 1).put(yz, 17).put(xz, 17).bytes())
         else:
             yz, xz = cpr_encode(self.lat, self.lon, self.odd)
-            me = (Bits().put(11, 5).put(0, 2).put(0, 1).put(ac12(self.alt), 12)
+            # type code 20 => geometric altitude, 11 => barometric; emit both
+            # kinds so the alt_geom and alt_baro output branches are exercised.
+            tc = 20 if self.geom_alt else 11
+            me = (Bits().put(tc, 5).put(0, 2).put(0, 1).put(ac12(self.alt), 12)
                   .put(0, 1).put(self.odd, 1).put(yz, 17).put(xz, 17).bytes())
         return self.df17(me)
 

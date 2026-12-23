@@ -1,5 +1,6 @@
 #include <stdlib.h>
 #include <stdio.h>
+#include <string.h>
 
 void STARCH_BENCHMARK(magnitude_uc8) (void)
 {
@@ -49,6 +50,10 @@ void STARCH_BENCHMARK(magnitude_uc8) (void)
         for (unsigned k = 0; k <= n_extra; ++k) {
             unsigned n = (k < n_extra) ? extra_len[k] : len - 3;
             fprintf(stderr, "  (length %u)\n", n);
+            /* Sentinel-fill first, so a flavor that fails to write the
+               partial-vector tail is caught instead of reusing the correct
+               values the full-length run above left in the buffer. */
+            memset(out_mag, 0xff, len * sizeof(*out_mag));
             STARCH_BENCHMARK_RUN( magnitude_uc8, in, out_mag, n );
         }
     }
