@@ -54,6 +54,22 @@
 
 #include <stdlib.h>
 #include <sys/time.h>
+#include <unistd.h>
+
+// A per-process value for seeding internal hash tables so that a remote peer
+// cannot predict which addresses collide (otherwise a few crafted frames a
+// second can aim collisions at one victim). Not cryptographic -- it only has
+// to be unknown to a remote attacker. Mixed from the clock, the pid and an
+// ASLR'd code address, then avalanched.
+uint32_t hashSeed(void)
+{
+    uint32_t s = (uint32_t) mstime();
+    s ^= (uint32_t) getpid() * 2654435761u;
+    s ^= (uint32_t) (uintptr_t) &hashSeed;
+    s *= 2246822519u; s ^= s >> 13;
+    s *= 3266489917u; s ^= s >> 16;
+    return s;
+}
 
 uint64_t _messageNow = 0;
 

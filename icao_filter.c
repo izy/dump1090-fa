@@ -39,12 +39,16 @@ static uint32_t icao_filter_a[ICAO_FILTER_SIZE];
 static uint32_t icao_filter_b[ICAO_FILTER_SIZE];
 static uint32_t *icao_filter_active;
 
+// Per-process seed so an attacker cannot predict which addresses collide and
+// aim them at one victim's slot.
+static uint32_t icao_filter_seed;
+
 #define EMPTY 0xFFFFFFFF
 
 static uint32_t icaoHash(uint32_t a)
 {
-    // Jenkins one-at-a-time hash, unrolled for 3 bytes
-    uint32_t hash = 0;
+    // Jenkins one-at-a-time hash, unrolled for 3 bytes, seeded per process
+    uint32_t hash = icao_filter_seed;
 
     hash += a & 0xff;
     hash += hash << 10;
@@ -67,6 +71,7 @@ static uint32_t icaoHash(uint32_t a)
 
 void icaoFilterInit()
 {
+    icao_filter_seed = hashSeed();
     memset(icao_filter_a, 0xFF, sizeof(icao_filter_a));
     memset(icao_filter_b, 0xFF, sizeof(icao_filter_b));
     icao_filter_active = icao_filter_a;
@@ -83,10 +88,13 @@ void icaoFilterAdd(uint32_t addr)
             return;
         }
     }
-    // Probe window full: overwrite the home slot. This only makes the filter forget
-    // one older entry (re-added on that aircraft's next DF11/17/18); it never creates
-    // an EMPTY hole, so other entries stay reachable.
-    icao_filter_active[h0] = addr;
+    // Probe window full: overwrite a seed-chosen slot within the window rather
+    // than always the home slot, so an attacker cannot aim the forced eviction
+    // at one victim's address. This forgets one older entry (re-added on that
+    // aircraft's next DF11/17/18) without ever creating an EMPTY hole, so other
+    // entries stay reachable within the window.
+    unsigned off = (((addr ^ icao_filter_seed) * 2654435761u) >> 27) & (ICAO_FILTER_MAX_PROBE - 1);
+    icao_filter_active[(h0 + off) & (ICAO_FILTER_SIZE - 1)] = addr;
 }
 
 int icaoFilterTest(uint32_t addr)

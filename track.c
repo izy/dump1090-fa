@@ -67,9 +67,16 @@ uint32_t modeAC_age[4096];
 static struct aircraft *aircraft_hash[TRACK_HASH_SIZE];
 static unsigned aircraft_count;
 
+// Random odd multiplier chosen once per process, so an attacker cannot predict
+// which addresses land in the same bucket and force the lookup chain long.
+static uint32_t track_hash_mult;
+
 static inline unsigned trackHash(uint32_t addr)
 {
-    return (addr * 2654435761U) >> (32 - TRACK_HASH_BITS);
+    uint32_t m = track_hash_mult;
+    if (!m)
+        m = track_hash_mult = (hashSeed() | 1u);
+    return (addr * m) >> (32 - TRACK_HASH_BITS);
 }
 
 static void trackHashInsert(struct aircraft *a)
