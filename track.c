@@ -250,28 +250,44 @@ uint64_t selectKth(uint64_t *v, unsigned n, unsigned k)
     return v[k];
 }
 
-// The aircraft table is full: evict the least recently seen eighth of it
-// in one pass, so that the O(n) work here happens at most once per n/8 new
-// aircraft. Aircraft that are actually being received are refreshed several
-// times a second, so it is stale or one-off (e.g. spoofed) addresses that go.
+// A larger key means "more worth keeping". We evict the lowest keys first.
+// Ranking by last-seen time alone is not enough: a flood of spoofed addresses
+// are all freshly seen, so they would survive while a genuine but intermittent
+// aircraft (distant, Mode-S only, or briefly blocked) is evicted. So rank by:
+//   1. reliability   -- a reliable aircraft is never evicted before an
+//                       unreliable one (spoofed one-shot addresses are
+//                       unreliable: fewer than TRACK_RELIABLE_ANY_MESSAGES);
+//   2. message count -- then keep the aircraft we have heard from most;
+//   3. last seen     -- then the most recently seen.
+static inline uint64_t aircraftEvictKey(const struct aircraft *a)
+{
+    uint64_t msgs = a->messages < 0 ? 0 :
+        (a->messages > 0x3FFFFF ? 0x3FFFFF : (uint64_t) a->messages);  // 22 bits
+    return ((uint64_t) (a->reliable ? 1u : 0u) << 63)
+         | (msgs << 41)
+         | (uint64_t) (a->seen & ((1ULL << 41) - 1));                  // ~69 years of ms
+}
+
+// The aircraft table is full: evict the least valuable eighth of it in one
+// pass, so that the O(n) work here happens at most once per n/8 new aircraft.
 static void trackMakeRoom()
 {
-    static uint64_t seen[TRACK_MAX_AIRCRAFT + 1];
+    static uint64_t keys[TRACK_MAX_AIRCRAFT + 1];
     unsigned n = 0;
 
-    for (struct aircraft *a = Modes.aircrafts; a && n < sizeof(seen) / sizeof(seen[0]); a = a->next)
-        seen[n++] = a->seen;
+    for (struct aircraft *a = Modes.aircrafts; a && n < sizeof(keys) / sizeof(keys[0]); a = a->next)
+        keys[n++] = aircraftEvictKey(a);
     if (n == 0)
         return;
 
     unsigned evict = n / 8 + 1;
-    uint64_t threshold = selectKth(seen, n, evict - 1);
+    uint64_t threshold = selectKth(keys, n, evict - 1);
 
-    // Free everything seen at or before the threshold, but no more than
+    // Free everything whose key is at or below the threshold, but no more than
     // 'evict' aircraft (ties at the threshold are broken by list order)
     struct aircraft *a = Modes.aircrafts, *prev = NULL;
     while (a && evict > 0) {
-        if (a->seen <= threshold) {
+        if (aircraftEvictKey(a) <= threshold) {
             a = trackFreeAircraft(prev, a);
             --evict;
         } else {

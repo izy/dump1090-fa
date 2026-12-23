@@ -347,6 +347,37 @@ static void test_history_snapshot_cap(void)
     trackRemoveAllAircraft();
 }
 
+// Eviction must prefer spoofed one-shot addresses over a genuine aircraft that
+// has gone quiet. A seen-only policy evicts the quiet aircraft (oldest seen)
+// even though a flood of fresher addresses is unreliable noise.
+static void test_eviction_prefers_spoofed(void)
+{
+    struct modesMessage mm;
+    uint64_t now = mstime();
+    const uint32_t real = 0x7C5678;
+
+    trackRemoveAllAircraft();
+
+    // A genuine aircraft: enough messages to be reliable, then it goes quiet.
+    for (int k = 0; k < 10; k++) {
+        fake_df17(&mm, real, now);
+        trackUpdateFromMessage(&mm);
+        now += 100;
+    }
+    now += 5000; // it is now the least-recently-seen entry
+
+    // A flood of distinct addresses, each heard once, all fresher than 'real'.
+    for (unsigned i = 0; i < (unsigned) TRACK_MAX_AIRCRAFT * 2; i++) {
+        now += 1;
+        fake_df17(&mm, 0x200000 + i, now);
+        trackUpdateFromMessage(&mm);
+    }
+
+    CHECK(count_aircraft() <= (unsigned) TRACK_MAX_AIRCRAFT && find_aircraft(real) != NULL,
+          "aircraft table: a quiet established aircraft survives a flood of fresher one-shot addresses");
+    trackRemoveAllAircraft();
+}
+
 #include <fcntl.h>
 
 // A client on a Beast output port can send a mode command (0x1a '1' 'v' etc.)
@@ -398,6 +429,7 @@ int main(void)
     test_radarcape_position();
     test_target_heading_range();
     test_history_snapshot_cap();
+    test_eviction_prefers_spoofed();
     test_beast_command_reentrant_close();
 
     if (failures) {
