@@ -1492,15 +1492,20 @@ static int decodeBinMessage(struct client *c, char *p) {
             Modes.stats_current.remote_received_modes++;
 
             // A short frame whose DF says it is a long message would be
-            // decoded using bytes that were never received; reject it.
-            if (modesMessageLenByType(msg[0] >> 3) > msgLen * 8) {
+            // decoded using bytes that were never received. The buffer is
+            // zero-padded, so this is not a memory-safety problem; the
+            // post-decode check below rejects anything that really is long.
+            // Only short-circuit here when DF-field error correction is off,
+            // since with it on a damaged short DF (e.g. DF11 seen as DF27) can
+            // be corrected back to a short frame and should be decoded.
+            if (!(Modes.fix_df && Modes.nfix_crc) && modesMessageLenByType(msg[0] >> 3) > msgLen * 8) {
                 Modes.stats_current.remote_rejected_bad++;
                 return 0;
             }
 
             result = decodeModesMessage(&mm, msg);
             if (result >= 0 && mm.msgbits > msgLen * 8) {
-                // error correction turned the DF into a long format
+                // the frame was too short for the (possibly corrected) DF
                 result = -2;
             }
             if (result < 0) {
@@ -1675,16 +1680,21 @@ static int decodeHexMessage(struct client *c, char *hex) {
 
         Modes.stats_current.remote_received_modes++;
 
-        // A short frame whose DF says it is a long message would be
-        // decoded using bytes that were never received; reject it.
-        if (modesMessageLenByType(msg[0] >> 3) > l * 4) {
+        // A short frame whose DF says it is a long message would be decoded
+        // using bytes that were never received. The buffer is zero-padded, so
+        // this is not a memory-safety problem; the post-decode check below
+        // rejects anything that really is long. Only short-circuit here when
+        // DF-field error correction is off, since with it on a damaged short
+        // DF (e.g. DF11 seen as DF27) can be corrected back to a short frame
+        // and should be decoded.
+        if (!(Modes.fix_df && Modes.nfix_crc) && modesMessageLenByType(msg[0] >> 3) > l * 4) {
             Modes.stats_current.remote_rejected_bad++;
             return 0;
         }
 
         result = decodeModesMessage(&mm, msg);
         if (result >= 0 && mm.msgbits > l * 4) {
-            // error correction turned the DF into a long format
+            // the frame was too short for the (possibly corrected) DF
             result = -2;
         }
         if (result < 0) {

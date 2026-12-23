@@ -347,6 +347,22 @@ static void test_history_snapshot_cap(void)
     trackRemoveAllAircraft();
 }
 
+// A DF11 whose DF field is damaged so the raw frame looks like a long DF must
+// still be error-corrected and accepted on the network input (not dropped
+// before correction) when DF correction is enabled.
+static void test_corrected_short_df_accepted(void)
+{
+    trackRemoveAllAircraft();
+    // Valid DF11 all-call reply (addr 4840D6) with the first byte's top DF bit
+    // flipped: 0x5D -> 0xDD, so the raw DF reads as 27 (long) in a 7-byte frame.
+    char damaged[] = "*DD4840D6F8740F;";
+    unsigned rejected = Modes.stats_current.remote_rejected_bad;
+    decodeHexMessage(NULL, damaged);
+    CHECK(find_aircraft(0x4840D6) != NULL && Modes.stats_current.remote_rejected_bad == rejected,
+          "net: a DF11 with a damaged long-looking DF is corrected and accepted, not dropped before correction");
+    trackRemoveAllAircraft();
+}
+
 // Eviction must prefer spoofed one-shot addresses over a genuine aircraft that
 // has gone quiet. A seen-only policy evicts the quiet aircraft (oldest seen)
 // even though a flood of fresher addresses is unreliable noise.
@@ -430,6 +446,7 @@ int main(void)
     test_target_heading_range();
     test_history_snapshot_cap();
     test_eviction_prefers_spoofed();
+    test_corrected_short_df_accepted();
     test_beast_command_reentrant_close();
 
     if (failures) {
